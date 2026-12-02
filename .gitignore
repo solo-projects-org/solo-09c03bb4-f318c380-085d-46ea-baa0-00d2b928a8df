@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# 运行时 SQLite 数据（容器内使用 volume；本地由 scripts/load_samples.py 生成）
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# 系统/编辑器
+.DS_Store
+.idea/
+.vscode/
+*.log

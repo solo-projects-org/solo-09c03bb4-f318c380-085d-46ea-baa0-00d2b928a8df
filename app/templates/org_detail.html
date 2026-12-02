@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}{{ view.node.node_name }} · 组织核对明细{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('main.tree_browser') }}">组织树</a>
+  {% for b in view.breadcrumbs %}
+    <span>›</span>
+    {% if loop.last %}<b style="color:var(--navy)">{{ b.node_name }}</b>
+    {% else %}<a href="{{ url_for('main.org_detail', node_id=b.node_id, v=view.version.version_id) }}">{{ b.node_name }}</a>{% endif %}
+  {% endfor %}
+  <span class="muted">（V{{ view.version.version_id }} {{ view.version.label }}{% if view.version.status != 'active' %} · {{ {'staged':'待生效预览','archived':'历史版本'}.get(view.version.status, view.version.status) }}{% endif %}）</span>
+</div>
+
+<div class="page-head">
+  <div>
+    <h1>{{ view.node.node_name }} <span class="code-chip">{{ view.node.node_id }}</span></h1>
+    <div class="sub">本级明细 = 最近共同上级为本组织的交易；含下级合计覆盖本组织整棵子树</div>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-secondary" href="{{ url_for('main.voucher_new') }}">＋ 补报 / 新增</a>
+    <a class="btn" href="{{ url_for('main.vouchers') }}">全部凭证</a>
+  </div>
+</div>
+
+{% if view.version.status != 'active' %}
+  <div class="banner banner-info">
+    正在查看<b>非生效版本 V{{ view.version.version_id }}</b>
+    {% if view.preview %}（新树尚未生效，以下为按该树与当前最新凭证的<b>预览测算</b>，未影响正式出数）{% endif %}。
+    正式核对出数仍以当前生效树为准。
+    {% if view.version.status == 'staged' %}<a href="{{ url_for('main.tree_versions') }}">去生效 / 校验 →</a>{% endif %}
+  </div>
+{% endif %}
+
+<div class="grid grid-4">
+  <div class="stat">
+    <div class="label">本级可抵销</div>
+    <div class="value green">{{ view.stats.own_eligible_count }} 笔</div>
+    <div class="foot">{{ view.stats.own_eligible_fen | money }} 元</div>
+  </div>
+  <div class="stat">
+    <div class="label">含下级抵销合计</div>
+    <div class="value green">{{ view.stats.subtree_eligible_count }} 笔</div>
+    <div class="foot">{{ view.stats.subtree_eligible_fen | money }} 元</div>
+  </div>
+  <div class="stat">
+    <div class="label">本级待核</div>
+    <div class="value amber">{{ view.stats.own_pending_count }} 笔</div>
+    <div class="foot">涉及 {{ view.stats.own_pending_fen | money }} 元（已报金额口径）</div>
+  </div>
+  <div class="stat">
+    <div class="label">含下级待核</div>
+    <div class="value red">{{ view.stats.subtree_pending_count }} 笔</div>
+    <div class="foot">跨下级单位的缺报 / 不符均已滚入</div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:18px">
+  <h2>本级明细 <span class="hint">归属层级 = {{ view.node.node_name }}（LCA 恰为本节点）· {{ view.own_txns|length }} 笔</span></h2>
+  {% if view.own_txns %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>交易号</th><th>日期</th><th>卖方公司</th><th>买方公司</th>
+          <th class="num">卖方入账(元)</th><th class="num">买方入账(元)</th>
+          <th class="num">差额(分)</th><th>核对状态 / 原因</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for t in view.own_txns %}
+        <tr class="{{ 'row-pending' if t.classify != 'eligible' else '' }}">
+          <td class="mono"><a href="{{ url_for('main.voucher_edit', txn_no=t.txn_no) }}">{{ t.txn_no }}</a></td>
+          <td class="small">{{ t.txn_date or '—' }}</td>
+          <td class="small">{{ t.seller_id }}{% if t.seller_name %}<div class="muted">{{ t.seller_name }}</div>{% endif %}</td>
+          <td class="small">{{ t.buyer_id }}{% if t.buyer_name %}<div class="muted">{{ t.buyer_name }}</div>{% endif %}</td>
+          <td class="num">{{ t.seller_amount_fen | money }}</td>
+          <td class="num">{{ t.buyer_amount_fen | money }}</td>
+          <td class="num">
+            {% if t.diff_fen is none %}<span class="muted">—</span>
+            {% elif t.diff_fen == 0 %}<span class="diff-zero">0</span>
+            {% else %}<span class="diff-pos">{{ '%+d'|format(t.diff_fen) }}</span>{% endif %}
+          </td>
+          <td>
+            <span class="badge badge-{{ t.classify }}">{{ STATUS_LABELS[t.classify] }}</span>
+            <div class="small muted" style="max-width:300px">{{ t.reason }}</div>
+          </td>
+          <td><a class="btn btn-sm btn-secondary" href="{{ url_for('main.voucher_edit', txn_no=t.txn_no) }}">补报/更正</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty"><div class="big">—</div>本节点本级暂无归属交易。交易若发生在其下级单位之间，会归属到对应下级节点，并计入下方“含下级”合计。</div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>直接下级组织底表 <span class="hint">点击进入下级查看其本级明细</span></h2>
+  {% if view.children %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr>
+        <th>下级组织</th><th class="num">本级可抵销(笔)</th><th class="num">本级可抵销金额</th>
+        <th class="num">本级待核</th><th class="num">含下级抵销合计(笔)</th><th class="num">含下级抵销合计金额</th>
+        <th></th>
+      </tr></thead>
+      <tbody>
+      {% for c in view.children %}
+        <tr>
+          <td><b>{{ c.node.node_name }}</b> <span class="code-chip">{{ c.node.node_id }}</span></td>
+          <td class="num">{{ c.stats.own_eligible_count }}</td>
+          <td class="num">{{ c.stats.own_eligible_fen | money }}</td>
+          <td class="num">{{ c.stats.own_pending_count }}</td>
+          <td class="num"><b>{{ c.stats.subtree_eligible_count }}</b></td>
+          <td class="num">{{ c.stats.subtree_eligible_fen | money }}</td>
+          <td><a class="btn btn-sm btn-secondary" href="{{ url_for('main.org_detail', node_id=c.node.node_id, v=view.version.version_id) }}">查看</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted">本节点是叶子节点（记账公司或末级单位），无下级组织。</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>含下级全部交易 <span class="hint">本子树范围内 {{ view.sub_txns|length }} 笔（含在更下级节点抵销的交易）</span></h2>
+  {% if view.sub_txns %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr>
+        <th>交易号</th><th>卖方 → 买方</th><th class="num">金额(元)</th>
+        <th>实际抵销层级(LCA)</th><th>状态</th><th></th>
+      </tr></thead>
+      <tbody>
+      {% for t in view.sub_txns %}
+        <tr class="{{ 'row-pending' if t.classify != 'eligible' else '' }}">
+          <td class="mono">{{ t.txn_no }}</td>
+          <td class="small">{{ t.seller_id }} → {{ t.buyer_id }}</td>
+          <td class="num">{{ (t.stake_fen if t.stake_fen is not none else t.seller_amount_fen) | money }}</td>
+          <td class="small">
+            {% if t.lca_id %}
+              {% if view.version.status == 'active' %}
+                <a href="{{ url_for('main.org_detail', node_id=t.lca_id) }}">{{ t.lca_path }}</a>
+              {% else %}
+                <a href="{{ url_for('main.org_detail', node_id=t.lca_id, v=view.version.version_id) }}">{{ t.lca_path }}</a>
+              {% endif %}
+            {% else %}<span class="muted">无法归属</span>{% endif %}
+          </td>
+          <td><span class="badge badge-{{ t.classify }}">{{ STATUS_LABELS[t.classify] }}</span></td>
+          <td><a class="btn btn-sm btn-secondary" href="{{ url_for('main.voucher_edit', txn_no=t.txn_no) }}">处理</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted">本子树暂无交易。</p>
+  {% endif %}
+</div>
+{% endblock %}

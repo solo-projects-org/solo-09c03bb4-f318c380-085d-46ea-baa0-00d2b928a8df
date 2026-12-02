@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}组织树 / 逐级底表 · 集团核对台{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>组织树与各级抵销底表</h1>
+    <div class="sub">
+      当前版本：
+      {% if active %}<span class="badge badge-active">V{{ active.version_id }} {{ active.label }}</span>
+      ｜ 核对期间 {{ period }} 月
+      {% else %}<span class="muted">尚未上传组织树</span>{% endif %}
+    </div>
+  </div>
+  <div class="head-actions">
+    {% if active %}
+      <a class="btn btn-secondary" href="{{ url_for('main.tree_preview', vid=active.version_id) }}">以本版查看</a>
+    {% endif %}
+    <a class="btn" href="{{ url_for('main.tree_versions') }}">上传 / 切换组织树</a>
+  </div>
+</div>
+
+<div class="card">
+  <h2>各级底表
+    <span class="hint">“本级”= 买卖双方最近共同上级恰为本节点的交易；“含下级”= 本节点整棵子树的抵销合计</span>
+  </h2>
+  <div class="legend">
+    <span><span class="badge badge-eligible">可抵销</span> 金额一致</span>
+    <span><span class="badge badge-missing">缺报</span></span>
+    <span><span class="badge badge-mismatch">不符</span></span>
+    <span>金额单位：元；点击组织名称查看本级明细</span>
+  </div>
+  {% if rows %}
+  <div class="table-wrap" style="margin-top:12px">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>组织节点（编码 / 层级路径）</th>
+          <th class="num">本级可抵销<br>笔数</th>
+          <th class="num">本级可抵销金额</th>
+          <th class="num">本级待核<br>笔数</th>
+          <th class="num">含下级抵销合计<br>笔数</th>
+          <th class="num">含下级抵销合计金额</th>
+          <th class="num">含下级待核<br>笔数</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ 'row-pending' if r.stats.own_pending_count else '' }}">
+          <td class="indent-{{ [0,1,2,3,4][r.depth] if r.depth <= 4 else 4 }}">
+            <a href="{{ url_for('main.org_detail', node_id=r.node_id) }}"><b>{{ r.node_name }}</b></a>
+            <div class="small muted">
+              <span class="code-chip">{{ r.node_id }}</span>
+              {% if r.depth > 0 %}｜{{ ' / '.join(r.path_names[:-1]) }}{% endif %}
+            </div>
+          </td>
+          <td class="num">{{ r.stats.own_eligible_count }}</td>
+          <td class="num">{{ r.stats.own_eligible_fen | money }}</td>
+          <td class="num">
+            {% if r.stats.own_pending_count %}<span class="badge badge-missing">{{ r.stats.own_pending_count }}</span>
+            {% else %}0{% endif %}
+          </td>
+          <td class="num"><b>{{ r.stats.subtree_eligible_count }}</b></td>
+          <td class="num"><b class="diff-zero">{{ r.stats.subtree_eligible_fen | money }}</b></td>
+          <td class="num">{{ r.stats.subtree_pending_count }}</td>
+          <td><a class="btn btn-sm btn-secondary" href="{{ url_for('main.org_detail', node_id=r.node_id) }}">本级明细</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty"><div class="big">🌳</div>尚未建立组织树，请先到「树版本 / 调组换版」上传组织树 CSV。</div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>规则说明</h2>
+  <ul class="small" style="margin:0;padding-left:18px;color:#334155">
+    <li>每笔往来交易按买卖双方公司在<b>当前生效树</b>中的最近共同上级（LCA）确定抵销层级：跨大区交易归集团总部，跨中心交易归大区，同一中心内交易归该中心。</li>
+    <li>只有双方入账金额（分）完全一致才计入“可抵销”；一方金额为空列为“缺报待核”，双方金额不等列为“金额不符待核”，均可在凭证页按交易号补报或更正后立即重算。</li>
+    <li>上传新树只是<b>暂存版本</b>；点“生效”后所有层级底表在一个事务内整版换版，并计入切换前已入仓的最新凭证。校验或切换失败会回滚，继续按原树出数。</li>
+  </ul>
+</div>
+{% endblock %}

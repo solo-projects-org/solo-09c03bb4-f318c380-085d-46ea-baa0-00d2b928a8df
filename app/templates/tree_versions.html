@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}树版本 / 调组换版 · 集团核对台{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>组织树版本与调组换版</h1>
+    <div class="sub">上传新树先暂存校验；生效时各级底表整版切换，失败自动回滚继续按原树出数</div>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-secondary" href="{{ url_for('main.tree_browser') }}">返回逐级底表</a>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>① 上传新组织树（调组）</h2>
+    <form method="post" action="{{ url_for('main.tree_upload') }}" enctype="multipart/form-data">
+      <div class="form-field">
+        <label for="label">版本标签（可选）</label>
+        <input id="label" name="label" type="text" placeholder="例如：V2 调组——杭州制造划归华南制造中心">
+        <span class="help">便于在版本列表中识别本次调组内容。</span>
+      </div>
+      <div class="upload-drop">
+        <label for="tree_file"><b>选择组织树 CSV</b></label>
+        <input id="tree_file" name="tree_file" type="file" accept=".csv,text/csv" required>
+        <div class="help">
+          列：<span class="code-chip">node_id</span> 组织编码、<span class="code-chip">node_name</span> 组织名称、
+          <span class="code-chip">parent_id</span> 上级编码（根节点留空）、<span class="code-chip">node_type</span> 可选。<br>
+          也兼容中文表头（组织编码 / 组织名称 / 上级编码）。
+        </div>
+      </div>
+      <button class="btn" type="submit">上传并校验（暂存，不影响现网出数）</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>记账公司保留情况</h2>
+    <p class="small" style="color:#334155">
+      凭证中已出现的记账公司共 <b style="color:var(--navy);font-size:16px">{{ company_count }}</b> 家。
+      组织树换版<b>不会删除或改写任何凭证</b>；新树生效前会强制校验这些公司全部仍在树中，
+      缺失则拒绝换版并继续按原树出数。
+    </p>
+    <div style="max-height:150px;overflow:auto" class="table-wrap">
+      <table class="data">
+        <tbody>
+        {% for cid in company_ids %}
+          <tr><td><span class="code-chip">{{ cid }}</span></td></tr>
+        {% else %}
+          <tr><td class="muted">尚无凭证公司；上传凭证后自动登记。</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:16px">换版语义</h2>
+    <ul class="small" style="margin:0;padding-left:18px;color:#334155">
+      <li>暂存期间：正式页面与 API 全部继续读<b>当前生效树</b>，报账 / 补报 / 更正照常并即时重算原树底表。</li>
+      <li>点“生效”：单事务内用截至当时的最新凭证生成新树全部节点底表，再翻转生效指针——各级底表一起换版。</li>
+      <li>校验失败、环路、上级缺失或丢失记账公司：回滚，生效树与底表不变。</li>
+      <li>旧版本及其底表保留，可通过“预览 / 查看”按原树查账。</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card">
+  <h2>版本列表 <span class="hint">共 {{ versions|length }} 个版本</span></h2>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>版本</th><th>标签 / 来源文件</th><th class="num">节点数</th><th>状态</th>
+          <th>校验结果</th><th>创建 / 生效时间</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for v in versions %}
+        <tr>
+          <td class="mono"><b>V{{ v.version_id }}</b><br><span class="muted small">{{ v.tree_hash }}</span></td>
+          <td>{{ v.label }}<br><span class="muted small">{{ v.source_filename or '—' }}</span></td>
+          <td class="num">{{ v.node_count }}</td>
+          <td><span class="badge badge-{{ v.status }}">{{ {'active':'生效中','staged':'待生效','archived':'已归档'}.get(v.status, v.status) }}</span></td>
+          <td style="max-width:380px">
+            {% if v.validation_ok %}
+              <span class="badge badge-eligible">校验通过</span>
+              {% if v.validation_message %}<div class="small muted" style="white-space:pre-line;max-height:64px;overflow:auto">{{ v.validation_message }}</div>{% endif %}
+            {% else %}
+              <span class="badge badge-mismatch">校验未通过</span>
+              <div class="small" style="color:var(--red);white-space:pre-line;max-height:90px;overflow:auto">{{ v.validation_message }}</div>
+            {% endif %}
+          </td>
+          <td class="small muted">创建：{{ v.created_at }}<br>生效：{{ v.activated_at or '—' }}</td>
+          <td style="white-space:nowrap">
+            <a class="btn btn-sm btn-secondary" href="{{ url_for('main.tree_preview', vid=v.version_id) }}">
+              {{ '查看本版底表' if v.status == 'active' else '预览测算' }}
+            </a>
+            {% if v.status != 'active' %}
+              <form class="inline" method="post" action="{{ url_for('main.tree_activate', vid=v.version_id) }}"
+                    onsubmit="return confirm('确认将 V{{ v.version_id }}「{{ v.label }}」设为生效树？\\n各级底表将整版切换并纳入最新凭证。');">
+                <button class="btn btn-sm {{ '' if v.validation_ok else 'btn-danger' }}" type="submit" {{ '' if v.validation_ok else 'disabled title="校验未通过，不能生效"' }}>
+                  生效换版
+                </button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7"><div class="empty">还没有任何组织树版本，请先上传初始组织树。</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

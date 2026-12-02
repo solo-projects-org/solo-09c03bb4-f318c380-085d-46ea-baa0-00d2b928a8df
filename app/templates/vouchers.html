@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}往来凭证 / 补报更正 · 集团核对台{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>往来凭证（按交易号）</h1>
+    <div class="sub">CSV 金额单位为<b>分</b>；一行记录买卖双方公司与各自入账金额，任一方金额留空即“一方缺报”</div>
+  </div>
+  <div class="head-actions">
+    <a class="btn" href="{{ url_for('main.voucher_new') }}">＋ 网页补报 / 更正</a>
+  </div>
+</div>
+
+<div class="card">
+  <h2>上传往来凭证 CSV
+    <span class="hint">首次全量导入；之后按交易号合并——补报可只带交易号与缺失金额，更正带新金额即可</span>
+  </h2>
+  <form method="post" action="{{ url_for('main.voucher_upload') }}" enctype="multipart/form-data"
+        style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+    <div class="upload-drop" style="flex:1;min-width:280px;margin-bottom:0;text-align:left">
+      <input type="file" name="voucher_file" accept=".csv,text/csv" required>
+      <div class="help" style="margin-top:6px">
+        列：<span class="code-chip">txn_no</span> 交易号、<span class="code-chip">txn_date</span>、
+        <span class="code-chip">seller_id</span> 卖方、<span class="code-chip">buyer_id</span> 买方、
+        <span class="code-chip">seller_amount_fen</span> / <span class="code-chip">buyer_amount_fen</span>（分，可空）、
+        <span class="code-chip">memo</span>。兼容中文表头。
+      </div>
+    </div>
+    <button class="btn" type="submit">上传 / 补报 / 更正</button>
+  </form>
+</div>
+
+<div class="card">
+  <div class="filter-bar">
+    <form method="get" action="{{ url_for('main.vouchers') }}">
+      <input type="search" name="q" value="{{ q }}" placeholder="搜交易号 / 公司编码 / 名称 / 备注">
+      <button class="btn btn-sm btn-secondary" type="submit">搜索</button>
+      {% if q %}<a class="pill-filter" href="{{ url_for('main.vouchers', status=status if status != 'all' else None) }}">清除搜索</a>{% endif %}
+    </form>
+    <a class="pill-filter {{ 'active' if status == 'all' }}" href="{{ url_for('main.vouchers', q=q or None) }}">全部 {{ counts.values() | sum }}</a>
+    <a class="pill-filter {{ 'active' if status == 'eligible' }}" href="{{ url_for('main.vouchers', status='eligible', q=q or None) }}">可抵销 {{ counts.get('eligible', 0) }}</a>
+    <a class="pill-filter {{ 'active' if status == 'missing' }}" href="{{ url_for('main.vouchers', status='missing', q=q or None) }}">缺报 {{ counts.get('missing', 0) }}</a>
+    <a class="pill-filter {{ 'active' if status == 'mismatch' }}" href="{{ url_for('main.vouchers', status='mismatch', q=q or None) }}">不符 {{ counts.get('mismatch', 0) }}</a>
+    <a class="pill-filter {{ 'active' if status == 'unknown_org' }}" href="{{ url_for('main.vouchers', status='unknown_org', q=q or None) }}">组织缺失 {{ counts.get('unknown_org', 0) }}</a>
+  </div>
+
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>交易号</th><th>日期</th><th>卖方公司</th><th>买方公司</th>
+          <th class="num">卖方入账(元)</th><th class="num">买方入账(元)</th>
+          <th>核对状态</th><th>抵销层级</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        {% set cls = r.r_classify if 'r_classify' in r.keys() else none %}
+        <tr class="{{ 'row-pending' if cls and cls != 'eligible' else '' }}">
+          <td class="mono"><a href="{{ url_for('main.voucher_edit', txn_no=r.txn_no) }}">{{ r.txn_no }}</a></td>
+          <td class="small">{{ r.txn_date or '—' }}</td>
+          <td class="small">{{ r.seller_id or '—' }}{% if r.seller_name %}<div class="muted">{{ r.seller_name }}</div>{% endif %}</td>
+          <td class="small">{{ r.buyer_id or '—' }}{% if r.buyer_name %}<div class="muted">{{ r.buyer_name }}</div>{% endif %}</td>
+          <td class="num">{{ r.seller_amount_fen | money }}</td>
+          <td class="num">{{ r.buyer_amount_fen | money }}</td>
+          <td>
+            {% if cls %}
+              <span class="badge badge-{{ cls }}">{{ STATUS_LABELS[cls] }}</span>
+              {% if cls != 'eligible' %}<div class="small muted" style="max-width:240px">{{ r.r_reason }}</div>{% endif %}
+            {% else %}
+              <span class="badge badge-archived">未核对</span>
+            {% endif %}
+          </td>
+          <td class="small">
+            {% if r.lca_id %}
+              <a href="{{ url_for('main.org_detail', node_id=r.lca_id) }}">{{ r.lca_name or r.lca_id }}</a>
+              <div class="muted">{{ r.lca_path }}</div>
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td><a class="btn btn-sm btn-secondary" href="{{ url_for('main.voucher_edit', txn_no=r.txn_no) }}">补报/更正</a></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="9"><div class="empty">没有符合条件的凭证。可上传 CSV 或点“网页补报 / 更正”。</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:10px">
+    提示：同一交易号重复上传时，CSV 中非空字段按最新提交合并；网页表单保存为整笔显式覆盖（金额留空表示该方缺报）。
+    每次保存都会写入报账事件留痕，并立即按当前生效树重算各级底表。
+  </p>
+</div>
+{% endblock %}

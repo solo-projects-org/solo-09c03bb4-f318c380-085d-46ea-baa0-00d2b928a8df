@@ -1,0 +1,15 @@
+node_id,node_name,parent_id,node_type
+G00,集团股份有限公司,,group
+GHD,华东大区,G00,region
+GHD-S,华东销售中心,GHD,center
+C1001,上海销售有限公司,GHD-S,company
+C1004,南京销售有限公司,GHD-S,company
+GHD-M,华东制造中心,GHD,center
+C1002,杭州制造有限公司,GHN-M,company
+GHN,华南大区,G00,region
+GHN-S,华南销售中心,GHN,center
+C2001,广州销售有限公司,GHN-S,company
+GHN-M,华南制造中心,GHN,center
+C2002,深圳电子有限公司,GHN-M,company
+C2003,东莞制造有限公司,GHN-M,company
+C9001,集团共享服务有限公司,G00,company

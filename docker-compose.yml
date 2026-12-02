@@ -1,0 +1,27 @@
+services:
+  web:
+    build: .
+    image: group-recon:latest
+    container_name: group-recon-web
+    ports:
+      - "8000:8000"
+    environment:
+      DB_PATH: /app/data/recon.db
+      PERIOD_MONTH: "2026-11"
+      SECRET_KEY: ${SECRET_KEY:-group-recon-demo-secret}
+    volumes:
+      - recon-data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; raise SystemExit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).status == 200 else 1)"
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 15s
+
+volumes:
+  recon-data:

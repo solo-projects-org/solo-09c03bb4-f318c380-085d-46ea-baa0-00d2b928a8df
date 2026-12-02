@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}核对看板 · 集团逐级抵销核对{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>集团内部销售 · 关账核对看板</h1>
+    <div class="sub">核对期间：<b>{{ period }}</b> 月（SQLite 单月数据）
+      {% if active %}
+        ｜ 当前生效组织树：
+        <span class="badge badge-active">V{{ active.version_id }} {{ active.label }}</span>
+        {% if active.activated_at %}<span class="muted">生效于 {{ active.activated_at }}</span>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-secondary" href="{{ url_for('main.voucher_new') }}">＋ 补报 / 新增交易</a>
+    <a class="btn" href="{{ url_for('main.vouchers') }}">上传凭证 CSV</a>
+    <a class="btn btn-secondary" href="{{ url_for('main.tree_versions') }}">上传新组织树（调组）</a>
+  </div>
+</div>
+
+{% if not active %}
+  <div class="card">
+    <div class="empty">
+      <div class="big">🗂️</div>
+      <h2 style="justify-content:center">还没有生效的组织树</h2>
+      <p>请先上传组织树 CSV（组织编码 / 名称 / 上级编码），再上传往来凭证 CSV。<br>
+      仓库 <code>samples/</code> 目录附有可直接使用的调组与补报样例。</p>
+      <p>
+        <a class="btn" href="{{ url_for('main.tree_versions') }}">去上传组织树</a>
+        <a class="btn btn-secondary" href="{{ url_for('main.vouchers') }}">先看凭证上传说明</a>
+      </p>
+    </div>
+  </div>
+{% else %}
+  {% if staged_count %}
+    <div class="banner banner-warn">
+      有 {{ staged_count }} 个新组织树版本已上传但<b>尚未生效</b>：核对期间仍按
+      <b>V{{ active.version_id }}（{{ active.label }}）</b>出数，报账与按原树查账不受影响。
+      <a href="{{ url_for('main.tree_versions') }}">前往校验 / 生效 →</a>
+    </div>
+  {% endif %}
+
+  <div class="grid grid-4">
+    <div class="stat">
+      <div class="label">凭证交易总数</div>
+      <div class="value">{{ summary.total }}</div>
+      <div class="foot">记账公司登记簿：{{ company_count }} 家（换树保留）</div>
+    </div>
+    <div class="stat">
+      <div class="label">可列入抵销（金额一致）</div>
+      <div class="value green">{{ summary.elig_count }} 笔</div>
+      <div class="foot">抵销合计 <b>{{ summary.elig_fen | money }}</b> 元</div>
+    </div>
+    <div class="stat">
+      <div class="label">待核交易</div>
+      <div class="value amber">{{ summary.missing_count + summary.mismatch_count + summary.unknown_count }} 笔</div>
+      <div class="foot">
+        缺报 {{ summary.missing_count }} ｜ 不符 {{ summary.mismatch_count }} ｜ 组织缺失 {{ summary.unknown_count }}
+      </div>
+    </div>
+    <div class="stat">
+      <div class="label">逐级核对入口</div>
+      <div class="value" style="font-size:18px;line-height:1.6">
+        <a href="{{ url_for('main.tree_browser') }}">查看各级底表 →</a>
+      </div>
+      <div class="foot">选组织可看本级明细与含下级合计</div>
+    </div>
+  </div>
+
+  <div class="grid grid-2" style="margin-top:18px">
+    <div class="card">
+      <h2>待核清单 <span class="hint">缺报可按交易号补报；金额不符可更正</span></h2>
+      {% if pending_rows %}
+        <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>交易号</th><th>卖方 → 买方</th><th>状态</th><th>归属层级</th><th></th></tr></thead>
+          <tbody>
+          {% for t in pending_rows %}
+            <tr class="row-pending">
+              <td class="mono"><a href="{{ url_for('main.voucher_edit', txn_no=t.txn_no) }}">{{ t.txn_no }}</a></td>
+              <td class="small">{{ t.seller_id }} → {{ t.buyer_id }}</td>
+              <td>
+                <span class="badge badge-{{ t.classify }}">{{ STATUS_LABELS[t.classify] }}</span>
+                <div class="small muted" style="max-width:260px">{{ t.reason }}</div>
+              </td>
+              <td class="small">
+                {% if t.lca_name %}<a href="{{ url_for('main.org_detail', node_id=t.lca_id) }}">{{ t.lca_name }}</a>
+                {% else %}<span class="muted">未归属</span>{% endif %}
+              </td>
+              <td><a class="btn btn-sm btn-secondary" href="{{ url_for('main.voucher_edit', txn_no=t.txn_no) }}">补报/更正</a></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+      {% else %}
+        <div class="empty"><div class="big">✅</div>全部交易金额一致，均可按最近共同上级抵销。</div>
+      {% endif %}
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>最近报账 / 更正动态</h2>
+        {% if events %}
+        <ul class="event-list">
+          {% for e in events %}
+            <li>
+              <span class="event-time">{{ e.created_at }}</span>
+              <span class="mono">{{ e.txn_no }}</span>
+              <span class="badge badge-{{ 'eligible' if e.change_kind == 'created' else 'missing' }}">
+                {{ {'created':'新增入账','supplement':'补报','correct':'金额更正','unchanged':'重复上传','web_save':'网页保存','csv_import':'CSV 导入','csv_merge':'合并'}.get(e.change_kind, e.change_kind) }}
+              </span>
+              {% if e.source_filename %}<span class="muted small">· {{ e.source_filename }}</span>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+          <p class="muted">暂无报账记录。</p>
+        {% endif %}
+      </div>
+      <div class="card">
+        <h2>树版本</h2>
+        <table class="data">
+          <thead><tr><th>版本</th><th>标签</th><th>状态</th><th></th></tr></thead>
+          <tbody>
+          {% for v in versions[:6] %}
+            <tr>
+              <td class="mono">V{{ v.version_id }}</td>
+              <td>{{ v.label }}</td>
+              <td><span class="badge badge-{{ v.status }}">{{ {'active':'生效中','staged':'待生效','archived':'已归档'}.get(v.status, v.status) }}</span></td>
+              <td><a class="btn btn-sm btn-secondary" href="{{ url_for('main.tree_versions') }}">管理</a></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}
