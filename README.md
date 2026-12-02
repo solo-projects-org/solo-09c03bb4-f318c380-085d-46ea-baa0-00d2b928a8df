@@ -1,38 +1,33 @@
-# 集团内部销售 · 逐级抵销核对台（Flask + SQLite）
+# 集团内部转售 · 库存追查台（Flask + SQLite）
 
-集团会计关账时，对内部销售往来按**组织层级逐级核对**：每笔交易按买卖双方公司的
-**最近共同上级（LCA）**确定在哪一级抵销；双方入账金额一致才列入抵销，缺报 / 不符
-列为待核，可按交易号补报或更正。支持组织树调组换版——换树期间继续按原树报账查账，
-新树生效时各级底表在一个事务内整版切换，失败自动回滚继续按原树出数。
+集团会计月末核对：一批货经内部逐级转售后，月底还在哪些公司有多少库存。
+网页上传**单品种库存 CSV**（每笔交易一行），系统按**凭证底表**的现行买卖方
+还原转售链，按买方公司汇总确认在库件数；凭证待核或与上游接不上的交易及其
+下游库存单列待核，不计入确认合计。
 
 ## 功能一览
 
-- **两份 CSV 上传**：组织树（`node_id,node_name,parent_id,node_type`）与往来凭证
-  （`txn_no,txn_date,seller_id,buyer_id,seller_amount_fen,buyer_amount_fen,memo`），
-  兼容常见中文表头（交易号 / 组织编码 / 上级编码 / 卖方金额(分) 等），兼容 UTF-8-BOM / GBK。
-- **一方缺报与按交易号补报 / 更正**：金额按“分”整数存储；网页表单以“元”录入并换算；
-  CSV 按交易号合并（非空字段覆盖，补报文件可只带交易号 + 缺失金额）；每次保存留
-  `voucher_events` 审计事件，重复上传幂等。
-- **逐级核对与归属**：
-  - `eligible`：双方金额相等 → 可抵销，归属 LCA 节点；
-  - `missing`：一方 / 双方金额为空 → 缺报待核（仍按 LCA 归到对应层级）；
-  - `mismatch`：金额不等 → 不符待核（记录差额，仍按 LCA 归属）；
-  - `unknown_org`：买卖方不在当前树版本 → 组织缺失待核。
-- **组织详情页**：选一个组织，看「本级明细」（LCA 恰为本节点）、四张汇总卡
-  （本级可抵销 / 含下级抵销合计 / 本级待核 / 含下级待核）、直接下级各级底表、
-  含下级全部交易；面包屑可逐级钻取。
-- **各级底表总表**：`/tree` 展示每个节点的本级笔数/金额、本级待核、含下级合计。
-- **组织树版本化与调组**：
-  - 上传新树只生成 `staged` 版本并做结构 + 记账公司保留校验，**不影响现网出数**；
-  - 暂存期间所有页面 / API 仍读当前生效树，报账补报即时重算原树底表；
-  - 点「生效换版」在**单个 SQLite 事务**内：重新校验 → 用截至当时最新凭证生成新树
-    全部 `recon_txn` / `recon_node` 底表 → 旧版置 archived、新版置 active、翻转指针；
-  - 校验 / 切换失败 → 回滚，生效指针与原底表不动，页面明确提示“继续按原树出数”；
-  - 新树缺少任何已记账公司（凭证中出现过的编码）一律拒绝生效，落实“更换组织树须
-    保留记账公司”；凭证与 `bookkeeping_companies` 登记簿独立于树，换版不删数据；
-  - 旧版本底表保留，`/org/<node>?v=<version_id>` 可按原树（或预览待生效树）查账。
-- **JSON API**：`/api/overview`、`/api/versions`、`/api/org/<node>`、`/api/vouchers`、
-  `/api/tree/upload`、`/api/tree/activate/<id>`、`/api/vouchers/upload`、`/healthz`。
+- **库存 CSV 上传 + 整表校验**：列 `交易号,调入件数,期末在库件数,上游交易号`
+  （首笔留空上游），兼容常见中英文表头、UTF-8-BOM / GBK。五类问题整表拒绝并
+  指出问题交易，**原库存表保持不变**：
+  1. **缺凭证**——交易号未在凭证底表登记；
+  2. **断链**——上游交易号不在本库存表内；
+  3. **成环**——沿上游指针形成环路（含自环）；
+  4. **公司不衔接**——上游凭证的买方 ≠ 本笔凭证的卖方；
+  5. **数量超限**——本笔在库件数＋各直接下游调入件数 ＞ 本笔调入件数。
+- **整表替换**：校验通过才在一个事务内“旧表置 replaced、新表置 active、翻转
+  指针”；旧版本保留备查（库存表页可见历史版本）。
+- **库存追查**：选首笔交易，按缩进层级展示每笔转售及其上游（卖方→买方取自
+  现行凭证底表），有效交易的期末在库**按买方公司汇总**为确认合计。
+- **凭证底表 / 更正入账**：网页表单或 CSV 按交易号更正买卖方、状态
+  （正常/待核），留 `voucher_events` 审计事件；**新查询立即反映现行底表**。
+- **待核单列**：凭证待核、或与上游衔接不上（上游买方≠本笔卖方）的交易，
+  连同其全部下游库存单列待核；其余有效库存照常计入确认合计。
+- **同一快照**：每次查询在同一个显式读事务（WAL 快照）内取库存表与凭证底表，
+  明细与合计必然来自同一已提交状态；读不阻塞写，并发更正不影响进行中的查询。
+- **JSON API**：`/api/inventory/current`、`/api/inventory/upload`、
+  `/api/query/<首笔交易号>`、`/api/vouchers`、`/api/vouchers/<交易号>`（更正）、
+  `/api/vouchers/upload`、`/healthz`。
 
 ## 快速开始（Docker Compose，推荐）
 
@@ -40,21 +35,20 @@
 # 在项目根目录
 docker compose up --build -d
 # 首次启动容器入口会自动执行 scripts/load_samples.py --if-empty，
-# 载入 samples/org_tree_v1.csv + samples/vouchers_2026-11.csv（V1 生效，9 笔凭证）
+# 载入 samples/vouchers_2026-11.csv（10 笔凭证）+
+# samples/inventory_resale_branch.csv（转售分支样例：T100 / T200 两条首笔链）
 # 浏览器打开 http://localhost:8000
 docker compose logs -f web
 ```
 
-数据保存在 compose 命名卷 `recon-data`（容器内 `/app/data/recon.db`）。
+数据保存在 compose 命名卷 `resale-data`（容器内 `/app/data/inventory.db`）。
 重新播种演示数据（会清空当前库）：
 
 ```bash
 docker compose exec web python scripts/load_samples.py --reset
-# 可选：同时把调组树 V2 暂存（不生效）
-docker compose exec web python scripts/load_samples.py --reset --stage-adjust
 ```
 
-一键跑「调组中补报」端到端试跑（51 项断言，见 `交付报告.md`）：
+一键跑「转售分支追查 + 凭证更正」端到端试跑（55 项断言，见 `交付报告.md`）：
 
 ```bash
 docker compose exec web python scripts/demo_flow.py --base http://127.0.0.1:8000 \
@@ -67,62 +61,53 @@ bash scripts/demo_walkthrough.sh
 
 ```bash
 python3 -m pip install --user -r requirements.txt   # 或建 venv 后安装
-python3 scripts/load_samples.py --reset             # 播种样例到 ./data/recon.db
+python3 scripts/load_samples.py --reset             # 播种样例到 ./data/inventory.db
 python3 run.py                                      # http://127.0.0.1:8000
 # 另一个终端：
 bash scripts/demo_walkthrough.sh
-python3 -m unittest discover -s tests -v            # 12 个测试
+python3 -m unittest discover -s tests -v            # 23 个测试
 ```
 
-环境变量：`DB_PATH`（SQLite 路径，默认 `./data/recon.db`）、`PERIOD_MONTH`（默认
-`2026-11`，单月数据）、`SECRET_KEY`。
+环境变量：`DB_PATH`（SQLite 路径，默认 `./data/inventory.db`）、
+`PERIOD_MONTH`（默认 `2026-11`，单月数据）、`SECRET_KEY`。
 
 ## CSV 格式
 
-### 组织树 `samples/org_tree_v1.csv`
+### 库存表 `samples/inventory_resale_branch.csv`（转售分支样例）
 
 | 列 | 说明 |
 |---|---|
-| `node_id` | 组织 / 公司编码，唯一，如 `C1002` |
-| `node_name` | 名称 |
-| `parent_id` | 上级编码；根节点留空（`0/ROOT/无` 也视为根） |
-| `node_type` | 可选：`group/region/center/company/org` |
+| `txn_no` | 交易号，须在凭证底表已登记，表内唯一 |
+| `qty_in` | 调入件数，**正整数** |
+| `qty_onhand` | 期末在库件数，**非负整数** |
+| `upstream_txn_no` | 上游交易号；**首笔留空**（可有多条首笔链） |
 
-要求：恰好一个根、上级必须存在、无环路；生效时所有凭证买卖方编码必须在树中。
+样例为两条首笔链（T100 杭州链 6 笔、T200 广州链 2 笔，含上海→苏州/南京、
+杭州→北京→天津分支），初始确认在库 T100 链 480 件、T200 链 380 件。
+`samples/inventory_resale_adjust.csv` 是盘点调整后的合法整表（合计 530 件），
+用于演示整表替换。
 
-### 往来凭证 `samples/vouchers_2026-11.csv`
+### 凭证底表 `samples/vouchers_2026-11.csv`
 
 | 列 | 说明 |
 |---|---|
-| `txn_no` | 交易号（主键，补报 / 更正都按它合并） |
-| `txn_date` | 日期，可选 |
-| `seller_id` / `buyer_id` | 卖方 / 买方公司编码 |
-| `seller_amount_fen` / `buyer_amount_fen` | 各自入账金额，**单位分（整数）**；留空 = 该方缺报 |
-| `memo` | 备注，可选 |
+| `txn_no` | 交易号（主键，更正按它合并） |
+| `seller_id` / `seller_name` | 卖方公司编码 / 名称 |
+| `buyer_id` / `buyer_name` | 买方公司编码 / 名称 |
+| `status` | `正常(posted)` / `待核(pending)`；CSV 留空 = 不改动 |
+| `txn_date` / `memo` | 可选 |
 
-补报样例 `samples/vouchers_supplement.csv` 演示三种情形：`TX20261106` 买方补报
-8,800,000 分、`TX20261107` 买方更正为 500,000 分、`TX20261108` 卖方补报 2,300,000 分。
+`samples/vouchers_supplement.csv` 演示 CSV 批量更正：把 T210 转待核。
 
-调组样例 `samples/org_tree_v2_adjust.csv`：把 `C1002 杭州制造有限公司` 的上级从
-`GHD-M 华东制造中心` 改为 `GHN-M 华南制造中心`（14 个节点全部保留）。
-另有 `org_tree_bad_cycle.csv`（C1001↔C1002 环路）与
-`org_tree_bad_missing_company.csv`（删掉已记账公司 C2003）两个失败样例。
+### 失败样例（各演示一类整表拒绝）
 
-## 调组演练的数字脉络（2026-11 样例）
-
-初始 V1 下 9 笔中 6 笔金额一致（合计 79,850,000 分 = 798,500.00 元），T6 买方缺报、
-T8 卖方缺报、T7 金额差 1,000 分。调组树 V2 暂存期间补报 T6 后，原树立即变为
-7 笔 / 88,650,000 分，且 T1 仍归 `GHD 华东大区` 本级。
-
-生效 V2（C1002 南迁）后层级重排，集团总额不变：
-
-- `TX20261101`（C1001→C1002，12,500,000 分）LCA 由 **GHD 上移到 G00 集团总部**；
-- `TX20261104`（C1002→C2003，15,800,000 分）LCA 由 **G00 落到 GHN-M 华南制造中心**；
-- G00 本级可抵销 2 笔 / 44,500,000 分；GHN-M 本级 2 笔 / 24,600,000 分；
-  华南大区含下级 4 笔 / 39,950,000 分；华东含下级仅 T5 4,200,000 分。
-
-再更正 T7、CSV 补报 T8 后，9 笔全部可抵销，全集团合计 **91,450,000 分 = 914,500.00 元**。
-切换后仍可通过 `/org/GHD?v=1` 查看 V1 旧底表（T1 当时仍在 GHD 本级）。
+| 文件 | 问题 | 问题交易 |
+|---|---|---|
+| `inventory_bad_missing_voucher.csv` | 缺凭证 | T999 未登记 |
+| `inventory_bad_broken_chain.csv` | 断链 | T110 的上游 T999 不在表内 |
+| `inventory_bad_cycle.csv` | 成环 | T300 ↔ T301 互指 |
+| `inventory_bad_company_mismatch.csv` | 公司不衔接 | T120 卖方 C01 ≠ 上游 T110 买方 C02 |
+| `inventory_bad_qty_overflow.csv` | 数量超限 | T100：在库 350＋下游 400＋300 ＞ 调入 1000 |
 
 ## 目录结构
 
@@ -130,32 +115,35 @@ T8 卖方缺报、T7 金额差 1,000 分。调组树 V2 暂存期间补报 T6 �
 app/
   __init__.py        # 应用工厂、过滤器注册
   wsgi.py / run.py   # gunicorn 入口 / 本地开发入口
-  db.py              # SQLite schema、请求连接、meta
-  formatting.py      # 分 <-> 元
+  db.py              # SQLite schema、WAL 连接、读快照事务
+  formatting.py      # 件数格式化
   routes.py          # 页面路由 + JSON API
   services/
-    tree.py          # CSV 解析(中英文表头/编码)、树校验、LCA
-    recon.py         # 分类、各级底表计算、版本快照、查询视图
-    vouchers.py      # 凭证合并导入、网页保存、事件留痕、公司登记簿
-    versions.py      # 树版本暂存 + 事务内原子生效/失败回滚
+    csvio.py         # CSV 编码/表头归一化/整数解析
+    inventory.py     # 库存 CSV 解析、五类整表校验、事务内整表替换
+    vouchers.py      # 凭证底表导入/更正入账、事件留痕
+    query.py         # 转售链还原、待核传播、按买方公司汇总（纯函数）
   templates/ static/ # Jinja 页面与样式
-samples/             # V1/V2/坏树/初始凭证/补报 CSV
+samples/             # 转售分支样例 / 调整表 / 凭证与更正 / 五个失败样例
 scripts/
-  load_samples.py    # 样例播种（--reset/--if-empty/--stage-adjust）
-  demo_flow.py       # 51 项断言的端到端 HTTP 试跑
+  load_samples.py    # 样例播种（--reset/--if-empty）
+  demo_flow.py       # 55 项断言的端到端 HTTP 试跑
   demo_walkthrough.sh# 一键等待 + 试跑包装
   docker-entrypoint.sh
-tests/test_app.py    # 12 个 unittest（纯逻辑 + Flask 测试客户端全流程）
+tests/test_app.py    # 23 个 unittest（解析/校验/替换/追查/快照/Flask 全流程）
 Dockerfile / docker-compose.yml / requirements.txt
 交付报告.md          # 功能清单、实测结果、待完成事项
 ```
 
 ## 设计与边界说明
 
-- 单月数据：`meta.period_month` 标记核对期间；所有凭证挂同一期间。
-- 金额全程整数分；页面元值用 `Decimal` 换算，避免浮点误差。
-- 底表分版本物化（`recon_txn` / `recon_node` 按 `version_id`）：生效换版是
-  “先整版生成、再翻指针”的单事务；凭证写入后只重建**当前生效版本**底表；
-  历史版本快照保留用于按原树查账。
-- 本工具为关账核对辅助：不做会计分录、不连接总账；抵销分录仍需在 ERP / 合并报表
-  系统中按本工具给出的层级与金额落账。
+- 单月数据：`meta.period_month` 标记核对期间；库存表与凭证都挂同一期间。
+- 件数全程整数；调入件数 > 0、在库件数 ≥ 0 在解析层强制。
+- 库存表按版本物化（`inventory_tables` / `inventory_rows`）：整表替换是
+  “先整版写入、再翻指针”的单事务；旧版本保留备查，不参与出数。
+- 凭证底表（`vouchers`）独立于库存表：库存表上传时按当时底表校验；之后凭证
+  更正入账只影响新查询的判定（状态与买卖方），不回改已入库的库存表。
+- 查询一致性：查询页 / API 在 `db.read_snapshot` 的显式读事务内取数
+  （WAL 快照），同一响应的明细与合计来自同一已提交状态。
+- 本工具为月末核对辅助：不做会计分录、不连接总账 / 仓储系统；确认合计与
+  待核清单供会计复核后入账。

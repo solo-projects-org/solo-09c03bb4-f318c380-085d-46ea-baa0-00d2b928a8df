@@ -3,7 +3,7 @@ FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    DB_PATH=/app/data/recon.db \
+    DB_PATH=/app/data/inventory.db \
     PERIOD_MONTH=2026-11
 
 WORKDIR /app

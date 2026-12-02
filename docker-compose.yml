@@ -1,16 +1,16 @@
 services:
   web:
     build: .
-    image: group-recon:latest
-    container_name: group-recon-web
+    image: resale-inventory:latest
+    container_name: resale-inventory-web
     ports:
       - "8000:8000"
     environment:
-      DB_PATH: /app/data/recon.db
+      DB_PATH: /app/data/inventory.db
       PERIOD_MONTH: "2026-11"
-      SECRET_KEY: ${SECRET_KEY:-group-recon-demo-secret}
+      SECRET_KEY: ${SECRET_KEY:-resale-inventory-demo-secret}
     volumes:
-      - recon-data:/app/data
+      - resale-data:/app/data
     restart: unless-stopped
     healthcheck:
       test:
@@ -24,4 +24,4 @@ services:
       start_period: 15s
 
 volumes:
-  recon-data:
+  resale-data:

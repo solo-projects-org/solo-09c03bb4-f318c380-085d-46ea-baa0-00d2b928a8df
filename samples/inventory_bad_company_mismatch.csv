@@ -1,0 +1,4 @@
+txn_no,qty_in,qty_onhand,upstream_txn_no
+T100,1000,300,
+T110,400,100,T100
+T120,300,300,T110

@@ -67,12 +67,10 @@ a:hover { text-decoration: underline; }
 .stat .foot { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.badge-eligible { background: var(--green-bg); color: var(--green); border: 1px solid #bfe3cb; }
-.badge-missing { background: var(--amber-bg); color: var(--amber); border: 1px solid #f0d9b5; }
-.badge-mismatch { background: var(--red-bg); color: var(--red); border: 1px solid #f3c4c4; }
-.badge-unknown_org { background: var(--gray-bg); color: #374151; border: 1px solid var(--border); }
+.badge-posted { background: var(--green-bg); color: var(--green); border: 1px solid #bfe3cb; }
+.badge-pending { background: var(--amber-bg); color: var(--amber); border: 1px solid #f0d9b5; }
+.badge-missing { background: var(--red-bg); color: var(--red); border: 1px solid #f3c4c4; }
 .badge-active { background: var(--green-bg); color: var(--green); border: 1px solid #bfe3cb; }
-.badge-staged { background: #e8eefc; color: #1d4ed8; border: 1px solid #c5d6f7; }
 .badge-archived { background: var(--gray-bg); color: var(--muted); border: 1px solid var(--border); }
 
 table.data { width: 100%; border-collapse: collapse; font-size: 13.5px; }

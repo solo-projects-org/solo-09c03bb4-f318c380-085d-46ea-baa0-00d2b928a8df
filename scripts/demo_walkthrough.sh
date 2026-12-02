@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 调组 + 补报端到端试跑入口。
+# 转售分支追查 + 凭证更正 端到端试跑入口。
 #
 # 前置（二选一）：
 #   本地直跑：
 #     python3 scripts/load_samples.py --reset
-#     DB_PATH="$PWD/data/recon.db" python3 run.py &
+#     DB_PATH="$PWD/data/inventory.db" python3 run.py &
 #     bash scripts/demo_walkthrough.sh
 #   Docker Compose：
 #     docker compose up --build -d        # 容器首启会自动播种样例
@@ -30,5 +30,5 @@ for i in $(seq 1 60); do
   sleep 1
 done
 
-echo "==> 执行调组中补报全流程断言（samples/）"
+echo "==> 执行转售分支追查 + 凭证更正全流程断言（samples/）"
 python3 "$SCRIPT_DIR/demo_flow.py" --base "$BASE_URL" --samples "$ROOT_DIR/samples"

@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}集团内部销售逐级抵销核对{% endblock %}</title>
+  <title>{% block title %}集团内部转售库存追查{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 <header class="topbar">
   <div class="container topbar-inner">
     <a class="brand" href="{{ url_for('main.dashboard') }}">
-      <span class="brand-mark">抵</span>
-      <span>集团内部销售 · 逐级抵销核对台</span>
+      <span class="brand-mark">库</span>
+      <span>集团内部转售 · 库存追查台</span>
     </a>
     <nav class="nav">
       <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if request.endpoint == 'main.dashboard' }}">核对看板</a>
-      <a href="{{ url_for('main.tree_browser') }}" class="{{ 'active' if request.endpoint in ['main.tree_browser','main.org_detail'] }}">组织树 / 逐级底表</a>
-      <a href="{{ url_for('main.vouchers') }}" class="{{ 'active' if request.endpoint in ['main.vouchers','main.voucher_edit','main.voucher_new'] }}">往来凭证 / 补报更正</a>
-      <a href="{{ url_for('main.tree_versions') }}" class="{{ 'active' if request.endpoint in ['main.tree_versions'] or 'tree_' in (request.endpoint or '') }}">树版本 / 调组换版</a>
+      <a href="{{ url_for('main.inventory_page') }}" class="{{ 'active' if request.endpoint == 'main.inventory_page' }}">库存表 / 整表替换</a>
+      <a href="{{ url_for('main.chain_query') }}" class="{{ 'active' if request.endpoint == 'main.chain_query' }}">库存追查</a>
+      <a href="{{ url_for('main.vouchers_page') }}" class="{{ 'active' if request.endpoint in ['main.vouchers_page','main.voucher_edit','main.voucher_new'] }}">凭证底表 / 更正</a>
     </nav>
   </div>
 </header>
@@ -37,8 +37,8 @@
 
 <footer class="footer">
   <div class="container">
-    <span>集团会计关账 · 内部销售逐级核对（Flask + SQLite 单月数据）</span>
-    <span class="muted">金额单位：元（库内按分存储）</span>
+    <span>集团会计月末核对 · 内部转售库存追查（Flask + SQLite 单月数据）</span>
+    <span class="muted">件数单位：件（整数）</span>
   </div>
 </footer>
 </body>

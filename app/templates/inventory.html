@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}库存表 · 集团内部转售库存追查{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>库存表（单品种）</h1>
+    <div class="sub">上传通过后整表替换；校验失败（缺凭证 / 断链 / 成环 / 公司不衔接 / 数量超限）整表拒绝，原表保持不变</div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>上传库存 CSV <span class="hint">交易号,调入件数,期末在库件数,上游交易号（首笔留空）</span></h2>
+    <form method="post" action="{{ url_for('main.inventory_upload') }}" enctype="multipart/form-data">
+      <div class="upload-drop">
+        <input type="file" name="inventory_file" accept=".csv" required>
+        <div class="muted small">兼容 UTF-8-BOM / GBK；兼容常见中英文表头</div>
+      </div>
+      <div class="form-field">
+        <label>备注标签（可选）</label>
+        <input type="text" name="label" placeholder="如：2026-11 月末在库盘点">
+      </div>
+      <button class="btn" type="submit">校验并整表替换</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>整表校验规则</h2>
+    <ul class="small" style="line-height:1.9; padding-left:18px; margin:0">
+      <li><b>缺凭证</b>：交易号须已在凭证底表登记；</li>
+      <li><b>断链</b>：上游交易号须在本库存表内（首笔留空）；</li>
+      <li><b>成环</b>：沿上游指针不得形成环路；</li>
+      <li><b>公司不衔接</b>：上游凭证的买方须是本笔凭证的卖方；</li>
+      <li><b>数量超限</b>：本笔在库件数＋各直接下游调入件数 ≤ 本笔调入件数。</li>
+    </ul>
+    <p class="muted small" style="margin-top:10px">任一规则不满足即整表拒绝并指出问题交易，原库存表保持不变。</p>
+  </div>
+</div>
+
+{% if table %}
+<div class="card">
+  <h2>当前生效库存表 V#{{ table.table_id }}
+    <span class="hint">{{ table.created_at }} · {{ table.source_filename or '手工录入' }} · 买卖方取自现行凭证底表</span>
+  </h2>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr><th class="num">行号</th><th>交易号</th><th>上游交易号</th><th>卖方 → 买方（现行底表）</th>
+            <th class="num">调入件数</th><th class="num">期末在库</th><th>凭证状态</th></tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr class="{{ 'row-pending' if r.voucher_status == 'pending' }}">
+          <td class="num muted">{{ r.row_no }}</td>
+          <td class="mono">{{ r.txn_no }}</td>
+          <td class="mono">{{ r.upstream_txn_no or '—（首笔）' }}</td>
+          <td>
+            {% if r.seller_id %}
+              {{ r.seller_id }}{% if r.seller_name %}·{{ r.seller_name }}{% endif %}
+              → {{ r.buyer_id }}{% if r.buyer_name %}·{{ r.buyer_name }}{% endif %}
+            {% else %}<span class="muted">（无凭证）</span>{% endif %}
+          </td>
+          <td class="num">{{ r.qty_in|qty }}</td>
+          <td class="num">{{ r.qty_onhand|qty }}</td>
+          <td>
+            {% if r.voucher_status == 'posted' %}<span class="badge badge-posted">正常</span>
+            {% elif r.voucher_status == 'pending' %}<span class="badge badge-pending">待核</span>
+            {% else %}<span class="badge badge-missing">无凭证</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if tables %}
+<div class="card">
+  <h2>历史版本 <span class="hint">整表替换后旧表保留备查</span></h2>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>版本</th><th>状态</th><th class="num">行数</th><th>来源文件</th><th>上传时间</th><th>替换时间</th></tr></thead>
+      <tbody>
+        {% for t in tables %}
+        <tr>
+          <td class="mono">V#{{ t.table_id }}</td>
+          <td>
+            {% if t.status == 'active' %}<span class="badge badge-active">生效中</span>
+            {% else %}<span class="badge badge-archived">已替换</span>{% endif %}
+          </td>
+          <td class="num">{{ t.row_count }}</td>
+          <td>{{ t.source_filename or '—' }}</td>
+          <td class="mono">{{ t.created_at }}</td>
+          <td class="mono">{{ t.replaced_at or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

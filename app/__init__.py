@@ -1,4 +1,4 @@
-"""集团内部销售逐级抵销核对 —— Flask 应用工厂。"""
+"""集团内部转售库存追查 —— Flask 应用工厂。"""
 from __future__ import annotations
 
 import os
@@ -6,16 +6,16 @@ import os
 from flask import Flask
 
 from . import db
-from .formatting import format_yuan, yuan_input_value
+from .formatting import format_int
 
 
 def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
-    default_db = os.path.join(os.getcwd(), "data", "recon.db")
+    default_db = os.path.join(os.getcwd(), "data", "inventory.db")
     app.config.update(
         DB_PATH=os.environ.get("DB_PATH", default_db),
         PERIOD_MONTH=os.environ.get("PERIOD_MONTH", "2026-11"),
-        SECRET_KEY=os.environ.get("SECRET_KEY", "group-recon-local-demo-secret"),
+        SECRET_KEY=os.environ.get("SECRET_KEY", "resale-inventory-local-demo-secret"),
         MAX_CONTENT_LENGTH=16 * 1024 * 1024,
     )
     if config:
@@ -35,8 +35,7 @@ def create_app(config: dict | None = None) -> Flask:
         conn.close()
 
     app.teardown_appcontext(db.close_conn)
-    app.jinja_env.filters["money"] = format_yuan
-    app.jinja_env.filters["yuan_input"] = yuan_input_value
+    app.jinja_env.filters["qty"] = format_int
 
     from .routes import bp
 

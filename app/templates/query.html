@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}库存追查 · 集团内部转售库存追查{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>库存追查</h1>
+    <div class="sub">选首笔交易，查看每笔转售及其上游；确认合计按买方公司汇总 · 明细与合计取自同一已提交快照</div>
+  </div>
+</div>
+
+{% if not roots %}
+<div class="card empty">
+  <div class="big">🔍</div>
+  <p>当前没有生效库存表，无法追查。请先 <a href="{{ url_for('main.inventory_page') }}">上传库存表</a>。</p>
+</div>
+{% else %}
+<div class="card">
+  <form method="get" action="{{ url_for('main.chain_query') }}" class="filter-bar">
+    <label for="root"><b>首笔交易：</b></label>
+    <select name="root" id="root">
+      {% for r in roots %}
+      <option value="{{ r }}" {{ 'selected' if r == root }}>{{ r }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-sm" type="submit">追查</button>
+    <span class="muted small">库存表 V#{{ table.table_id }} · 凭证底表为查询时点现行状态</span>
+  </form>
+</div>
+
+{% if view %}
+<div class="grid grid-3">
+  <div class="stat">
+    <div class="label">确认在库合计（{{ view.confirmed.txn_count }} 笔有效）</div>
+    <div class="value green">{{ view.confirmed.total_onhand|qty }}</div>
+    <div class="foot">按买方公司汇总见下表</div>
+  </div>
+  <div class="stat">
+    <div class="label">待核在库（单列，不计入确认）</div>
+    <div class="value {{ 'amber' if view.pending.txn_count else '' }}">{{ view.pending.total_onhand|qty }}</div>
+    <div class="foot">{{ view.pending.txn_count }} 笔：凭证待核或与上游接不上（含下游牵连）</div>
+  </div>
+  <div class="stat">
+    <div class="label">链上交易</div>
+    <div class="value">{{ view.details|length }}</div>
+    <div class="foot">自首笔 {{ view.root }} 起的全部转售分支</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>转售链明细 <span class="hint">缩进表示层级；买卖方取自现行凭证底表</span></h2>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr><th>交易号</th><th>上游交易号</th><th>卖方 → 买方</th>
+            <th class="num">调入件数</th><th class="num">期末在库</th><th>状态</th></tr>
+      </thead>
+      <tbody>
+        {% for d in view.details %}
+        <tr class="{{ '' if d.valid else 'row-pending' }}">
+          <td class="mono indent-{{ [d.depth, 4]|min }}">
+            {% if d.depth %}↳ {% endif %}{{ d.txn_no }}
+          </td>
+          <td class="mono">{{ d.upstream_txn_no or '—（首笔）' }}</td>
+          <td>
+            {% if d.seller_id %}
+              {{ d.seller_id }}{% if d.seller_name %}·{{ d.seller_name }}{% endif %}
+              → {{ d.buyer_id }}{% if d.buyer_name %}·{{ d.buyer_name }}{% endif %}
+            {% else %}<span class="muted">（无凭证）</span>{% endif %}
+          </td>
+          <td class="num">{{ d.qty_in|qty }}</td>
+          <td class="num">{{ d.qty_onhand|qty }}</td>
+          <td>
+            {% if d.valid %}
+              <span class="badge badge-posted">计入确认</span>
+            {% else %}
+              <span class="badge badge-pending">待核</span>
+              <div class="small muted">{{ d.reasons|join('；') }}{% if d.link_note %}（{{ d.link_note }}）{% endif %}</div>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>确认在库 · 按买方公司汇总</h2>
+    {% if view.confirmed.by_company %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>买方公司</th><th class="num">确认在库（件）</th><th class="num">笔数</th><th>交易号</th></tr></thead>
+        <tbody>
+          {% for c in view.confirmed.by_company %}
+          <tr>
+            <td>{{ c.buyer_id }}{% if c.buyer_name %}·{{ c.buyer_name }}{% endif %}</td>
+            <td class="num">{{ c.onhand|qty }}</td>
+            <td class="num">{{ c.txn_count }}</td>
+            <td class="mono small">{{ c.txns|join('、') }}</td>
+          </tr>
+          {% endfor %}
+          <tr>
+            <td><b>合计</b></td>
+            <td class="num"><b>{{ view.confirmed.total_onhand|qty }}</b></td>
+            <td class="num"><b>{{ view.confirmed.txn_count }}</b></td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="muted">当前没有计入确认的有效库存。</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>待核单列 <span class="hint">不计入确认合计；凭证核实 / 更正入账后自动回到确认</span></h2>
+    {% if view.pending.rows %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>交易号</th><th>买方公司</th><th class="num">在库（件）</th><th>待核原因</th></tr></thead>
+        <tbody>
+          {% for d in view.pending.rows %}
+          <tr>
+            <td class="mono">{{ d.txn_no }}</td>
+            <td>{{ d.buyer_id or '—' }}{% if d.buyer_name %}·{{ d.buyer_name }}{% endif %}</td>
+            <td class="num">{{ d.qty_onhand|qty }}</td>
+            <td class="small">{{ d.reasons|join('；') }}{% if d.link_note %}（{{ d.link_note }}）{% endif %}</td>
+          </tr>
+          {% endfor %}
+          <tr>
+            <td><b>小计</b></td><td></td>
+            <td class="num"><b>{{ view.pending.total_onhand|qty }}</b></td>
+            <td class="small muted">{{ view.pending.txn_count }} 笔</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="muted">本链没有待核库存，全部计入确认合计。</p>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

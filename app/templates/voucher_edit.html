@@ -1,82 +1,76 @@
 {% extends "base.html" %}
-{% block title %}{{ '补报 / 新增交易' if not voucher else '补报 / 更正 ' + voucher.txn_no }} · 集团核对台{% endblock %}
+{% block title %}{{ '更正凭证' if voucher else '新增凭证' }} · 集团内部转售库存追查{% endblock %}
 {% block content %}
-<div class="breadcrumb">
-  <a href="{{ url_for('main.vouchers') }}">往来凭证</a>
-  <span>›</span><b>{{ voucher.txn_no if voucher else '新增交易' }}</b>
-</div>
-
 <div class="page-head">
   <div>
-    <h1>{{ '按交易号补报 / 更正金额' if voucher else '新增往来交易（补报）' }}</h1>
-    <div class="sub">金额输入单位为<b>元</b>（最多两位小数），保存时换算为分入库；任一方金额留空 = 该方缺报</div>
-  </div>
-  <div class="head-actions">
-    <a class="btn btn-secondary" href="{{ url_for('main.vouchers', q=voucher.txn_no if voucher else None) }}">返回凭证列表</a>
+    <h1>{{ '更正凭证' if voucher else '新增凭证' }}</h1>
+    <div class="sub">保存即入账；新的库存追查查询立即按现行底表的买卖方与状态出数</div>
   </div>
 </div>
 
-{% if recon_row %}
-  <div class="banner {{ 'banner-info' if recon_row.classify == 'eligible' else 'banner-warn' }}">
-    当前核对结果：
-    <span class="badge badge-{{ recon_row.classify }}">{{ STATUS_LABELS[recon_row.classify] }}</span>
-    {{ recon_row.reason }}
-    {% if lca_name %}｜抵销归属层级：<a href="{{ url_for('main.org_detail', node_id=recon_row.lca_id) }}"><b>{{ lca_name }}</b>（{{ recon_row.lca_path }}）</a>{% endif %}
+<div class="grid grid-2">
+  <div class="card">
+    <form method="post" action="{{ url_for('main.voucher_save') }}">
+      <div class="form-row">
+        <div class="form-field">
+          <label>交易号 *</label>
+          <input type="text" name="txn_no" value="{{ voucher.txn_no if voucher else '' }}"
+                 {{ 'readonly' if voucher else '' }} required>
+        </div>
+        <div class="form-field">
+          <label>交易日期</label>
+          <input type="text" name="txn_date" value="{{ voucher.txn_date or '' if voucher else '' }}" placeholder="2026-11-30">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-field">
+          <label>卖方公司编码 *</label>
+          <input type="text" name="seller_id" value="{{ voucher.seller_id if voucher else '' }}" required>
+        </div>
+        <div class="form-field">
+          <label>卖方公司名称</label>
+          <input type="text" name="seller_name" value="{{ voucher.seller_name or '' if voucher else '' }}">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-field">
+          <label>买方公司编码 *</label>
+          <input type="text" name="buyer_id" value="{{ voucher.buyer_id if voucher else '' }}" required>
+        </div>
+        <div class="form-field">
+          <label>买方公司名称</label>
+          <input type="text" name="buyer_name" value="{{ voucher.buyer_name or '' if voucher else '' }}">
+        </div>
+      </div>
+      <div class="form-field">
+        <label>凭证状态</label>
+        <label class="small"><input type="radio" name="status" value="posted"
+          {{ 'checked' if not voucher or voucher.status == 'posted' }}> 正常（计入确认合计）</label>
+        <label class="small"><input type="radio" name="status" value="pending"
+          {{ 'checked' if voucher and voucher.status == 'pending' }}> 待核（该笔及其下游库存单列待核）</label>
+      </div>
+      <div class="form-field">
+        <label>备注</label>
+        <textarea name="memo" rows="2">{{ voucher.memo or '' if voucher else '' }}</textarea>
+      </div>
+      <button class="btn" type="submit">保存并入账</button>
+      <a class="btn btn-secondary" href="{{ url_for('main.vouchers_page') }}">返回</a>
+    </form>
   </div>
-{% elif active %}
-  <div class="banner banner-warn">该交易尚未进入当前生效树的核对底表（可能缺少交易记录）。</div>
-{% else %}
-  <div class="banner banner-warn">尚未建立生效组织树；保存后请先上传并生效组织树，才能确定抵销层级。</div>
-{% endif %}
-
-<div class="card">
-  <form method="post" action="{{ url_for('main.voucher_save') }}">
-    <div class="form-row">
-      <div class="form-field">
-        <label for="txn_no">交易号 *</label>
-        <input id="txn_no" name="txn_no" required value="{{ voucher.txn_no if voucher else '' }}"
-               {{ 'readonly' if voucher else '' }} placeholder="例如 TX20261106">
-        {% if voucher %}<span class="help">交易号是补报 / 更正的唯一键，不可修改。</span>{% endif %}
-      </div>
-      <div class="form-field">
-        <label for="txn_date">交易 / 入账日期</label>
-        <input id="txn_date" name="txn_date" value="{{ voucher.txn_date if voucher and voucher.txn_date else '' }}" placeholder="2026-11-15">
-      </div>
-      <div class="form-field">
-        <label for="seller_id">卖方公司编码 *</label>
-        <input id="seller_id" name="seller_id" required value="{{ voucher.seller_id if voucher else '' }}" placeholder="C1001">
-      </div>
-      <div class="form-field">
-        <label for="buyer_id">买方公司编码 *</label>
-        <input id="buyer_id" name="buyer_id" required value="{{ voucher.buyer_id if voucher else '' }}" placeholder="C1002">
-      </div>
-      <div class="form-field">
-        <label for="seller_name">卖方公司名称（可选）</label>
-        <input id="seller_name" name="seller_name" value="{{ voucher.seller_name if voucher and voucher.seller_name else '' }}">
-      </div>
-      <div class="form-field">
-        <label for="buyer_name">买方公司名称（可选）</label>
-        <input id="buyer_name" name="buyer_name" value="{{ voucher.buyer_name if voucher and voucher.buyer_name else '' }}">
-      </div>
-      <div class="form-field">
-        <label for="seller_amount_yuan">卖方入账金额（元；留空 = 卖方缺报）</label>
-        <input id="seller_amount_yuan" name="seller_amount_yuan" inputmode="decimal"
-               value="{{ voucher.seller_amount_fen | yuan_input if voucher else '' }}" placeholder="125000.00">
-      </div>
-      <div class="form-field">
-        <label for="buyer_amount_yuan">买方入账金额（元；留空 = 买方缺报）</label>
-        <input id="buyer_amount_yuan" name="buyer_amount_yuan" inputmode="decimal"
-               value="{{ voucher.buyer_amount_fen | yuan_input if voucher else '' }}" placeholder="125000.00">
-      </div>
-    </div>
-    <div class="form-field">
-      <label for="memo">备注 / 说明</label>
-      <textarea id="memo" name="memo" rows="2" placeholder="补报原因、更正依据等（可选）">{{ voucher.memo if voucher and voucher.memo else '' }}</textarea>
-    </div>
-    <div style="display:flex;gap:10px">
-      <button class="btn" type="submit">保存补报 / 更正并立即重算</button>
-      <a class="btn btn-secondary" href="{{ url_for('main.vouchers') }}">取消</a>
-    </div>
-  </form>
+  {% if voucher %}
+  <div class="card">
+    <h2>该凭证最近事件</h2>
+    {% if events %}
+    <ul class="event-list">
+      {% for e in events %}
+      <li>
+        <span class="event-time mono">{{ e.created_at }}</span>
+        <span class="muted">{{ {'created':'新增','correct':'更正','status_change':'状态变更','unchanged':'无变化'}.get(e.change_kind, e.change_kind) }}（{{ e.action }}）</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">暂无事件。</p>{% endif %}
+  </div>
+  {% endif %}
 </div>
 {% endblock %}
